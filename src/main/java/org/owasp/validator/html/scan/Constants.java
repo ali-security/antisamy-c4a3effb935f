@@ -24,6 +24,7 @@
 package org.owasp.validator.html.scan;
 
 import java.util.*;
+import java.util.regex.Pattern;
 
 import org.owasp.validator.html.Policy;
 import org.owasp.validator.html.model.Attribute;
@@ -55,6 +56,15 @@ public class Constants {
          "iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style",
          "textarea", "title", "xmp"
         )));
+
+    /*
+     * Sequences that make browsers end a comment before its "-->": "--!>" anywhere in
+     * it, or a ">" or "->" right after its "<!--". The HTML parser used here reads on
+     * up to the next "-->" instead, so a comment kept with one of them in its content
+     * would let the rest of that content run as markup once the sanitized output is
+     * parsed again (mutation XSS). "-->" is matched as well, as it closes any comment.
+     */
+    static final Pattern commentClosingSequences = Pattern.compile("^-?>|--!?>");
 
     static {
         Attribute paramNameAttr = new Attribute("name", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );
