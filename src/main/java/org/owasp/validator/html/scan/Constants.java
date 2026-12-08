@@ -46,6 +46,16 @@ public class Constants {
     	"iframe", "script", "link"
     };
 
+    /*
+     * Elements whose content browsers parse as raw text, where a comment is not
+     * recognized as such. A comment kept inside one of them could close the
+     * element early once the sanitized output is parsed again (mutation XSS).
+     */
+    static final Set<String> rawTextTags = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
+         "iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style",
+         "textarea", "title", "xmp"
+        )));
+
     static {
         Attribute paramNameAttr = new Attribute("name", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );
         Attribute paramValueAttr = new Attribute("value", Arrays.asList(Policy.ANYTHING_REGEXP), Collections.<String>emptyList(), null, null );

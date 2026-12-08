@@ -1499,4 +1499,48 @@ static final String test33 = "<html>\n"
             assertStyleElementsHoldOnlyText(children.item(i));
         }
     }
+
+    @Test
+    public void testRawTextProcessingWhenPreservingComments() throws ScanException, PolicyException {
+        // Concern is that when preserving comments, certain tags would get their content badly parsed
+        // due to mutation XSS.
+        String[] payloads = {
+                "<noscript><!--</noscript><img src=x onerror=mxss(1)>-->",
+                "<textarea/><!--</textarea><img src=x onerror=mxss(1)>-->",
+                "<xmp/><!--</xmp><img src=x onerror=mxss(1)>-->"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+        Tag tag = new Tag("xmp", Collections.<String, Attribute>emptyMap(), Policy.ACTION_VALIDATE);
+        revised = revised.addTagRule(tag);
+
+        for (String payload : payloads) {
+            assertThat(as.scan(payload, revised, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+            assertThat(as.scan(payload, revised, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+        }
+    }
+
+    @Test
+    public void testCommentsNotPreservedInsideRawTextElements() throws ScanException, PolicyException {
+        // A self-closed raw text tag is left open by the parser, so the markup after it, comments
+        // included, ends up inside the element. Browsers parse that element's content as text, so a
+        // comment kept there would let its content close the element and run as markup.
+        String[] payloads = {
+                "<textarea/><b><!--</textarea><img src=x onerror=mxss(1)>--></b>",
+                "<noscript/><!--</noscript><img src=x onerror=mxss(1)>-->",
+                "<title/><!--</title><img src=x onerror=mxss(1)>-->"
+        };
+
+        TestPolicy revised = policy.cloneWithDirective(Policy.PRESERVE_COMMENTS, "true");
+
+        for (String payload : payloads) {
+            assertThat(as.scan(payload, revised, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+            assertThat(as.scan(payload, revised, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+        }
+
+        // Comments outside of those elements are still preserved.
+        String input = "<div><textarea>a</textarea><!-- kept --></div>";
+        assertThat(as.scan(input, revised, AntiSamy.DOM).getCleanHTML(), containsString("<!-- kept -->"));
+        assertThat(as.scan(input, revised, AntiSamy.SAX).getCleanHTML(), containsString("<!-- kept -->"));
+    }
 }

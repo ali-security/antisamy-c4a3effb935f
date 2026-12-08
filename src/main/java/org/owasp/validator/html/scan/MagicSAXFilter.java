@@ -69,6 +69,8 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
 	private boolean isNofollowAnchors;
 	private boolean isValidateParamAsEmbed;
 	private boolean inCdata = false;
+	// number of kept elements, currently open, whose content browsers parse as raw text
+	private int openRawTextElements = 0;
     // From policy
     private boolean preserveComments;
     private int maxInputSize;
@@ -91,6 +93,7 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
         cssAttributes = null;
         cssScanner = null;
         inCdata = false;
+        openRawTextElements = 0;
 
     }
 
@@ -119,7 +122,10 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
 
     public void comment(XMLString text, Augmentations augs) throws XNIException {
 
-		if (preserveComments) {
+		// Comments are never preserved inside elements whose content browsers
+		// parse as raw text, as the comment could close the element and leave
+		// its content to be interpreted as markup.
+		if (preserveComments && openRawTextElements == 0) {
 			String value = text.toString();
 			// Strip conditional directives regardless of the
 			// PRESERVE_COMMENTS setting.
@@ -204,6 +210,9 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
 		} else {
 			// keep or truncate means the end-tag stays intact
 			operations.pop();
+			if (openRawTextElements > 0 && Constants.rawTextTags.contains(element.localpart.toLowerCase())) {
+				openRawTextElements--;
+			}
 			super.endElement(element, augs);
 		}
 	}
@@ -396,6 +405,10 @@ public class MagicSAXFilter extends DefaultFilter implements XMLDocumentFilter {
 		} else if ( Ops.KEEP.equals(operations.peek())) {
 			// copy the element, but only copy accepted attributes
 			super.startElement(element, validattributes, augs);
+		}
+		if ((Ops.TRUNCATE.equals(operations.peek()) || Ops.KEEP.equals(operations.peek()))
+				&& Constants.rawTextTags.contains(tagNameLowerCase)) {
+			openRawTextElements++;
 		}
 	}
 
