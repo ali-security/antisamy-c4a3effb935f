@@ -57,6 +57,10 @@ import org.owasp.validator.html.PolicyException;
 import org.owasp.validator.html.ScanException;
 import org.owasp.validator.html.model.Attribute;
 import org.owasp.validator.html.model.Tag;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.w3c.dom.Text;
 
 
 /**
@@ -1424,6 +1428,75 @@ static final String test33 = "<html>\n"
                 assertThat(cleanHTML, containsString("javascript&amp;#00058"));
                 assertThat(cleanHTML, not(containsString("javascript&#00058")));
             }
+        }
+    }
+
+    @Test
+    public void testSmuggledTagsInStyleContentCase1() throws ScanException, PolicyException {
+        // HTML tags may be smuggled into a style tag after parsing input to an internal representation.
+        // If that happens, they should be treated as text content and not as children nodes.
+
+        Policy revised = policy.cloneWithDirective(Policy.USE_XHTML,"true");
+        assertThat(as.scan("<style/>b<![cdata[</style><a href=javascript:alert(1)>test", revised, AntiSamy.DOM).getCleanHTML(), not(containsString("javascript")));
+        assertThat(as.scan("<style/>b<![cdata[</style><a href=javascript:alert(1)>test", revised, AntiSamy.SAX).getCleanHTML(), not(containsString("javascript")));
+
+        Policy revised2 = policy.cloneWithDirective(Policy.USE_XHTML,"false");
+        assertThat(as.scan("<select<style/>W<xmp<script>alert(1)</script>", revised2, AntiSamy.DOM).getCleanHTML(), not(containsString("script")));
+        assertThat(as.scan("<select<style/>W<xmp<script>alert(1)</script>", revised2, AntiSamy.SAX).getCleanHTML(), not(containsString("script")));
+    }
+
+    @Test
+    public void testSmuggledTagsInStyleContentCase2() throws ScanException, PolicyException {
+        // Style tag processing was not handling correctly the value set to its child node that should
+        // be only text. On some mutation scenarios due to filtering tags by default, content was being
+        // smuggled and not properly sanitized by the output serializer.
+        String input = "<style/><listing/>]]><noembed></style><img src=x onerror=mxss(1)></noembed>";
+        assertThat(as.scan(input, policy, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+        assertThat(as.scan(input, policy, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+
+        input = "<style/><math>'<noframes ></style><img src=x onerror=mxss(1)></noframes>'";
+        assertThat(as.scan(input, policy, AntiSamy.DOM).getCleanHTML(), not(containsString("mxss")));
+        assertThat(as.scan(input, policy, AntiSamy.SAX).getCleanHTML(), not(containsString("mxss")));
+    }
+
+    @Test
+    public void testSmuggledTagsInStyleContentLeaveOnlyOneTextChild() throws ScanException, PolicyException {
+        // Every child node of a style tag must be merged into a single, scanned Text node; any other
+        // child left behind (another text/CDATA node or an element) would be serialized unsanitized.
+        String[] inputs = new String[]{
+                "<style/>b<![cdata[</style><a href=javascript:alert(1)>test",
+                "<style/>b<![cdata[x]]><![cdata[</style><a href=javascript:alert(1)>test",
+                "<style/>b<![cdata[x]]>c<![cdata[y]]><![cdata[</style><a href=javascript:alert(1)>test",
+                "<select<style/>W<xmp<script>alert(1)</script>",
+                "<style/><listing/>]]><noembed></style><img src=x onerror=mxss(1)></noembed>",
+                "<style/><math>'<noframes ></style><img src=x onerror=mxss(1)></noframes>'"
+        };
+        for (String xhtml : new String[]{"true", "false"}) {
+            Policy revised = policy.cloneWithDirective(Policy.USE_XHTML, xhtml);
+            for (String input : inputs) {
+                CleanResults domResults = as.scan(input, revised, AntiSamy.DOM);
+                assertStyleElementsHoldOnlyText(domResults.getCleanXMLDocumentFragment());
+                for (CleanResults results : new CleanResults[]{domResults, as.scan(input, revised, AntiSamy.SAX)}) {
+                    String cleanHTML = results.getCleanHTML();
+                    assertThat(cleanHTML, not(containsString("javascript")));
+                    assertThat(cleanHTML, not(containsString("<script")));
+                    assertThat(cleanHTML, not(containsString("mxss")));
+                }
+            }
+        }
+    }
+
+    private static void assertStyleElementsHoldOnlyText(Node node) {
+        if (node instanceof Element && "style".equalsIgnoreCase(node.getNodeName())) {
+            NodeList styleChildren = node.getChildNodes();
+            assertTrue("style element has more than one child node", styleChildren.getLength() <= 1);
+            if (styleChildren.getLength() == 1) {
+                assertTrue("style element child is not a text node", styleChildren.item(0) instanceof Text);
+            }
+        }
+        NodeList children = node.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            assertStyleElementsHoldOnlyText(children.item(i));
         }
     }
 }
