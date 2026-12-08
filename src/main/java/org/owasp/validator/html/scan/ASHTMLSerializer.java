@@ -67,4 +67,23 @@ public class ASHTMLSerializer extends org.apache.xml.serialize.HTMLSerializer {
 			_printer.flush();
 	}
 
+	/**
+	 * Entity-encode URI attribute values instead of printing them raw, so that
+	 * character references such as "&amp;#00058" cannot be decoded by a browser
+	 * into a different value (e.g. "javascript:") than the one validated.
+	 *
+	 * @param uri the URI attribute value to print
+	 * @return an empty string, as the escaped value has already been printed
+	 * @see <a href="https://nvd.nist.gov/vuln/detail/CVE-2021-35043">CVE-2021-35043</a>
+	 */
+	@Override
+	protected String escapeURI(String uri) {
+		try {
+			printEscaped(uri);
+		} catch (IOException e) {
+			// The printer keeps the first IOException and reports it once the
+			// document has been serialized, so it is not lost here.
+		}
+		return "";
+	}
 }

@@ -1396,4 +1396,34 @@ static final String test33 = "<html>\n"
         assertEquals("", as.scan(test34b, policy, AntiSamy.SAX).getCleanHTML());
     }
 */
+
+    @Test
+    public void entityReferenceEncodedInHtmlAttribute() throws ScanException, PolicyException {
+        // Concern is that "&" is not being encoded and "#00058" was not being interpreted as ":"
+        // so the validations based on regexp passed and a browser would load "&:" together.
+        // All this when not using the XHTML serializer.
+        Policy revised = policy.cloneWithDirective("useXHTML","false");
+        assertThat(as.scan("<p><a href=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\">xss</a></p>", revised, AntiSamy.DOM).getCleanHTML(),
+                containsString("javascript&amp;#00058"));
+        assertThat(as.scan("<p><a href=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\">xss</a></p>", revised, AntiSamy.SAX).getCleanHTML(),
+                containsString("javascript&amp;#00058"));
+    }
+
+    @Test
+    public void entityReferenceEncodedInHtmlUriAttributes() throws ScanException, PolicyException {
+        // Same concern as entityReferenceEncodedInHtmlAttribute, checked for every URI attribute
+        // (href and src) and asserting the raw, browser-decodable "&#00058" is never emitted.
+        Policy revised = policy.cloneWithDirective("useXHTML","false");
+        String[] inputs = new String[]{
+                "<p><a href=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\">xss</a></p>",
+                "<p><img src=\"javascript&#00058x=1,%61%6c%65%72%74%28%22%62%6f%6f%6d%22%29\"/></p>"
+        };
+        for (String input : inputs) {
+            for (int scanType : new int[]{AntiSamy.DOM, AntiSamy.SAX}) {
+                String cleanHTML = as.scan(input, revised, scanType).getCleanHTML();
+                assertThat(cleanHTML, containsString("javascript&amp;#00058"));
+                assertThat(cleanHTML, not(containsString("javascript&#00058")));
+            }
+        }
+    }
 }
